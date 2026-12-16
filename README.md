@@ -24,6 +24,8 @@
 
 - 代码：[模块职责划分](lessons/module-responsibilities.zh.md)
 
+- 测试：[验证随机测试覆盖关键输入](lessons/random-test-coverage.zh.md)
+
 ## 文档检查
 
 本地命令、CI 覆盖与检查边界见[文档检查说明](docs/documentation.zh.md#文档检查)；远程结果查看 [GitHub Actions](https://github.com/Liu-KM/my-dev-lessons/actions/workflows/docs.yml)。
