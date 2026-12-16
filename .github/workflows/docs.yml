@@ -37,6 +37,9 @@ jobs:
       - name: Verify module-responsibilities cases
         run: python -m unittest discover -s examples/module-responsibilities -p 'test_*.py' -v
 
+      - name: Verify random-test-coverage cases
+        run: python -m unittest discover -s examples/random-test-coverage -p 'test_*.py' -v
+
       - name: Check Markdown formatting
         uses: DavidAnson/markdownlint-cli2-action@v24
         with:
