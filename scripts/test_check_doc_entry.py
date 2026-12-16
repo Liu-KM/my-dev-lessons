@@ -11,27 +11,33 @@ from check_doc_entry import ROOT, COMMAND, check
 
 
 class EntryExperiments(unittest.TestCase):
-    def setUp(self):
-        self.temp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name)
+    @classmethod
+    def setUpClass(cls):
+        cls.temp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.temp.cleanup)
+        cls.root = Path(cls.temp.name)
         for name in ('scripts', 'docs', 'lessons', 'templates', '.github', '.githooks'):
             # Do not copy this integration suite: the child runner executes the
             # existing regression tests, without recursively spawning itself.
-            shutil.copytree(ROOT / name, self.root / name,
+            shutil.copytree(ROOT / name, cls.root / name,
                             ignore=shutil.ignore_patterns('__pycache__', 'test_check_doc_entry.py'))
         for path in ROOT.glob('*.md'):
-            shutil.copyfile(path, self.root / path.name)
+            shutil.copyfile(path, cls.root / path.name)
+        cls.baseline = cls.run_entry_at(cls.root)
+
+    @staticmethod
+    def run_entry_at(root, script='check_docs.py'):
+        return subprocess.run([sys.executable, '-B', str(root / 'scripts' / script)],
+                              cwd=root, capture_output=True, encoding='utf-8',
+                              errors='replace', timeout=60)
 
     def run_entry(self, script='check_docs.py'):
-        return subprocess.run([sys.executable, '-B', str(self.root / 'scripts' / script)],
-                              cwd=self.root, capture_output=True, encoding='utf-8',
-                              errors='replace', timeout=60)
+        return self.run_entry_at(self.root, script)
 
     def experiment(self, name, relative, transform, diagnostic, script='check_docs.py'):
         path = self.root / relative
         original = path.read_bytes()
-        before = self.run_entry()
+        before = self.baseline
         self.assertEqual(before.returncode, 0, before.stdout + before.stderr)
         changed = transform(original.decode('utf-8'))
         self.assertNotEqual(changed, original.decode('utf-8'))
@@ -66,14 +72,20 @@ class EntryExperiments(unittest.TestCase):
 
     def test_disabling_step_and_missing_document_marker_are_rejected(self):
         workflow = self.root / '.github/workflows/docs.yml'
-        workflow.write_text(workflow.read_text(encoding='utf-8').replace(
-            '      - name: Run Python documentation checks\n',
-            '      - name: Run Python documentation checks\n        if: false\n'), encoding='utf-8')
-        self.assertTrue(check(self.root))
         document = self.root / 'docs/documentation.md'
-        document.write_text(document.read_text(encoding='utf-8').replace(
-            '<!-- doc-check-entry -->', ''), encoding='utf-8')
-        self.assertTrue(any('documentation.md:' in error for error in check(self.root)))
+        saved_workflow, saved_document = workflow.read_bytes(), document.read_bytes()
+        try:
+            workflow.write_text(workflow.read_text(encoding='utf-8').replace(
+                '      - name: Run Python documentation checks\n',
+                '      - name: Run Python documentation checks\n        if: false\n'), encoding='utf-8')
+            self.assertTrue(check(self.root))
+            document.write_text(document.read_text(encoding='utf-8').replace(
+                '<!-- doc-check-entry -->', ''), encoding='utf-8')
+            self.assertTrue(any('documentation.md:' in error for error in check(self.root)))
+        finally:
+            workflow.write_bytes(saved_workflow)
+            document.write_bytes(saved_document)
+        self.assertEqual(check(self.root), [])
 
 
 if __name__ == '__main__':

@@ -1,12 +1,15 @@
+from contextlib import redirect_stderr, redirect_stdout
+import io
 import os
 import tempfile
 import shutil
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 import unittest
 
-from check_lesson_pairs import ROOT, SECTION_KEYS, check_directory, pair_paths, record_text, validate_pair
+from check_lesson_pairs import ROOT, SECTION_KEYS, check_directory, main, pair_paths, record_text, validate_pair
 
 
 class PairChecks(unittest.TestCase):
@@ -73,14 +76,23 @@ class RecordedPairChecks(unittest.TestCase):
             file.write_text(text.replace('docs-example-typecheck.', name + '.'), encoding='utf-8')
         return english
 
-    def command(self, *args):
+    def run_subprocess(self, *args):
         return subprocess.run([sys.executable, str(self.root / 'scripts/check_lesson_pairs.py'), *args],
                               cwd=self.root, capture_output=True, text=True, encoding='utf-8',
                               env={**os.environ, 'PYTHONUTF8': '1'})
 
-    def write_record(self, english=None):
+    def command(self, *args):
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with redirect_stdout(stdout), redirect_stderr(stderr):
+            try:
+                returncode = main(list(args), root=self.root)
+            except SystemExit as exc:
+                returncode = 0 if exc.code is None else (exc.code if type(exc.code) is int else 1)
+        return SimpleNamespace(returncode=returncode, stdout=stdout.getvalue(), stderr=stderr.getvalue())
+
+    def write_record(self, english=None, runner=None):
         path = english or self.english
-        result = self.command('--write', str(path))
+        result = (runner or self.command)('--write', str(path))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def change(self, path, old, new):
@@ -89,9 +101,9 @@ class RecordedPairChecks(unittest.TestCase):
         path.write_text(text.replace(old, new, 1), encoding='utf-8')
 
     def test_cli_edit_review_record_cycle(self):
-        self.assertNotEqual(self.command().returncode, 0)
-        self.write_record()
-        self.assertEqual(self.command().returncode, 0)
+        self.assertNotEqual(self.run_subprocess().returncode, 0)
+        self.write_record('lessons/sample.md', runner=self.run_subprocess)
+        self.assertEqual(self.command('lessons/sample.md').returncode, 0)
         saved = self.record.read_bytes()
         self.change(self.english, '## Lesson', 'Check the changed examples.\n\n## Lesson')
         failed = self.command()
@@ -100,7 +112,7 @@ class RecordedPairChecks(unittest.TestCase):
         self.assertEqual(self.record.read_bytes(), saved, 'Read-only checks must not refresh hashes')
         self.change(self.chinese, '## 经验', '检查修改后的示例。\n\n## 经验')
         self.assertNotEqual(self.command().returncode, 0, 'Editing both sides still needs confirmation')
-        self.write_record(self.chinese)
+        self.write_record('lessons/sample.zh.md')
         self.assertEqual(self.command().returncode, 0)
 
     def test_only_edited_section_changes_record(self):
@@ -176,6 +188,7 @@ class RecordedPairChecks(unittest.TestCase):
         self.record.write_text('sections: [not a confirmed record]\n')
         self.assertNotEqual(self.command().returncode, 0)
         self.assertNotEqual(self.command('--write', str(self.root / 'outside.md')).returncode, 0)
+        self.assertNotEqual(self.command('--write', 'outside.md').returncode, 0)
 
     def test_hashes_cover_fenced_headings_and_comments(self):
         en = self.english.read_text(encoding='utf-8')

@@ -1,14 +1,17 @@
-"""Exercise the real CLI on isolated files, including its semantic limits."""
+"""Exercise CLI and in-process entrypoints on isolated files, including semantic limits."""
 
+from contextlib import redirect_stderr, redirect_stdout
+import io
 import json
 from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 
-from check_doc_budgets import ROOT, count_units
+from check_doc_budgets import ROOT, count_units, main
 
 
 class DocumentationBudgets(unittest.TestCase):
@@ -18,7 +21,6 @@ class DocumentationBudgets(unittest.TestCase):
         self.root = Path(self.temp.name)
         (self.root / 'scripts').mkdir()
         self.script = self.root / 'scripts/check_doc_budgets.py'
-        shutil.copyfile(ROOT / 'scripts/check_doc_budgets.py', self.script)
         self.manifest = self.root / 'scripts/doc-budgets.manifest.json'
         self.doc = self.root / 'AGENTS.md'
         self.doc.write_text('one two', encoding='utf-8')
@@ -27,18 +29,28 @@ class DocumentationBudgets(unittest.TestCase):
     def configure(self, value):
         self.manifest.write_text(json.dumps(value), encoding='utf-8')
 
-    def run_cli(self, *args):
+    def run_subprocess(self, *args):
         # Running elsewhere verifies that file resolution follows the script,
         # not the caller's current directory.
+        shutil.copyfile(ROOT / 'scripts/check_doc_budgets.py', self.script)
         return subprocess.run([sys.executable, '-B', str(self.script), *args],
                               cwd=self.root.parent, capture_output=True,
                               encoding='utf-8', timeout=10)
 
+    def run_cli(self, *args):
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with redirect_stdout(stdout), redirect_stderr(stderr):
+            try:
+                returncode = main(list(args), root=self.root)
+            except SystemExit as exc:
+                returncode = 0 if exc.code is None else (exc.code if type(exc.code) is int else 1)
+        return SimpleNamespace(returncode=returncode, stdout=stdout.getvalue(), stderr=stderr.getvalue())
+
     def test_at_ceiling_overflow_then_repair_without_rewriting(self):
         original_manifest = self.manifest.read_bytes()
-        self.assertEqual(self.run_cli().returncode, 0)
+        self.assertEqual(self.run_subprocess().returncode, 0)
         self.doc.write_text('one two three', encoding='utf-8')
-        result = self.run_cli()
+        result = self.run_subprocess()
         self.assertEqual(result.returncode, 1)
         self.assertIn('AGENTS.md: 3 words exceeds 2', result.stderr)
         self.assertEqual(self.doc.read_text(encoding='utf-8'), 'one two three')
