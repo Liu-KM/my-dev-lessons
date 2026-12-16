@@ -50,12 +50,13 @@ def inspect_budgets(root):
     return rows, errors
 
 
-def main():
+def main(argv=None, root=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--list', action='store_true', help='report usage and entry errors without enforcing ceilings')
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+    base = ROOT if root is None else Path(root)
     try:
-        rows, errors = inspect_budgets(ROOT)
+        rows, errors = inspect_budgets(base)
     except (OSError, ValueError) as exc:
         print(f'Documentation budgets: {exc}', file=sys.stderr)
         return 1

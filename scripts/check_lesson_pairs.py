@@ -156,18 +156,20 @@ def check_directory(directory):
     return [f'{path.name}: {error}' for path in sorted(pairs) for error in inspect_pair(path)[0]]
 
 
-def main(argv=None):
+def main(argv=None, root=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('pairs', nargs='*', help='Explicit lesson paths; either language or its record')
     parser.add_argument('--write', action='store_true', help='Record only named pairs after reviewing semantic consistency')
     args = parser.parse_args(argv)
-    directory = (ROOT / 'lessons').resolve()
+    base = ROOT if root is None else Path(root).resolve()
+    directory = (base / 'lessons').resolve()
     if args.write and not args.pairs:
         parser.error('--write requires explicit reviewed lesson paths; there is no bulk-write default')
     try:
         selected = set()
         for value in args.pairs:
-            path = Path(value).resolve()
+            raw = Path(value)
+            path = (raw.resolve() if root is None or raw.is_absolute() else (base / raw).resolve())
             path.relative_to(directory)
             selected.add(english_path(path))
         if not args.pairs:
@@ -183,7 +185,7 @@ def main(argv=None):
                 for path, text in pending:
                     with path.open('w', encoding='utf-8', newline='\n') as stream:
                         stream.write(text)
-                    print(f'Recorded {path.relative_to(ROOT)}')
+                    print(f'Recorded {path.relative_to(base)}')
     except (OSError, UnicodeError, ValueError) as error:
         errors = [str(error)]
     for error in errors:
